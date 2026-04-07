@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Torneo Octavos de Final - Interactivo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.4.1/socket.io.min.js"></script>
+    <script src="connection.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0d0d0d;
+            font-family: Arial, sans-serif;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* ---------------- CONTROLES SUPERIORES ---------------- */
+        .inputFields {
+            width: 100%;
+            padding: 12px 10px;
+            background: rgba(20, 20, 20, 0.95);
+            text-align: center;
+            z-index: 20;
+            border-bottom: 2px solid #333;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .control-group p { margin: 0 0 4px 0; font-size: 12px; color: #ccc; }
+
+        .inputFields input[type="text"], .inputFields select {
+            padding: 6px 10px;
+            font-size: 14px;
+            border-radius: 4px;
+            border: 1px solid #555;
+            background: #222;
+            color: white;
+            outline: none;
+        }
+
+        .inputFields button, .inputFields input[type="button"] {
+            padding: 6px 14px;
+            font-size: 14px;
+            border-radius: 4px;
+            border: none;
+            background: #ff0050;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .inputFields button:hover, .inputFields input[type="button"]:hover { background: #e00045; }
+
+        /* ---------------- PRE-JUEGO (SELECTOR 30 PAÍSES) ---------------- */
+        #pickerScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: radial-gradient(circle at center, #1a1a1a 0%, #000 100%);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-y: auto;
+            padding: 40px 0;
+            box-sizing: border-box;
+        }
+        .picker-header {
+            text-align: center; margin-bottom: 20px;
+        }
+        .picker-header h1 { margin: 0; font-size: 32px; color: #00ffcc; text-shadow: 0 0 10px rgba(0,255,204,0.5); }
+        .picker-header h3 { margin: 10px 0; color: #aaa; }
+
+        .picker-grid {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            max-width: 900px;
+            margin-bottom: 30px;
+        }
+
+        .picker-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 80px;
+            position: relative;
+        }
+
+        .picker-badge {
+            position: absolute;
+            top: -5px; right: 5px;
+            background: #ff0050; border: 2px solid white;
+            color: white; font-weight: bold; border-radius: 50%;
+            width: 24px; height: 24px; display: flex;
+            justify-content: center; align-items: center;
+            font-size: 13px; box-shadow: 0 0 5px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+
+        .picker-item {
+            width: 70px; height: 70px;
+            border-radius: 50%;
+            border: 4px solid #444;
+            cursor: pointer;
+            background-size: cover;
+            background-position: center;
+            transition: all 0.2s;
+        }
+        .picker-item:hover { transform: scale(1.1); }
+        .picker-item.selected {
+            border-color: #00ffcc;
+            box-shadow: 0 0 15px #00ffcc, inset 0 0 10px rgba(0,0,0,0.5);
+            transform: scale(1.1);
+        }
+
+        .picker-name {
+            font-size: 11px;
+            font-weight: bold;
+            margin-top: 8px;
+            text-transform: uppercase;
+            text-align: center;
+            color: #ccc;
+        }
+
+        #btnStartTournament {
+            font-size: 20px; padding: 15px 40px; border-radius: 30px;
+            background: #00ffcc; color: black; border: none; font-weight: 900;
+            cursor: pointer; box-shadow: 0 0 20px #00ffcc;
+            opacity: 0.5; pointer-events: none; transition: 0.3s;
+        }
+        #btnStartTournament.enabled { opacity: 1; pointer-events: auto; }
+
+        /* ---------------- CONTENEDOR PRINCIPAL Y CANVAS ---------------- */
+        .main-container {
+            width: 700px; /* Tamaño apto para OBS por defecto */
+            max-width: 95vw;
+            margin-top: 30px;
+            border: 3px solid rgba(255, 255, 255, 0.4);
+            border-radius: 12px;
+            resize: both;
+            overflow: hidden;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8);
+            background: #000;
+            display: none; /* Se activa tras elegir países */
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* Indicador de resize */
+        .main-container::after {
+            content: ''; position: absolute; bottom: 4px; right: 4px; width: 14px; height: 14px;
+            background: linear-gradient(-45deg, transparent 50%, rgba(255, 255, 255, 0.8) 50%);
+            border-radius: 0 0 4px 0; pointer-events: none;
+        }
+
+        /* ---------------- TOP BAR (VS MATCH) ---------------- */
+        #topBar {
+            width: 100%;
+            height: 100px;
+            background: linear-gradient(to right, rgba(0, 0, 50, 0.9), rgba(50, 0, 20, 0.9));
+            display: flex;
+            align-items: center;
+            justify-content: space-evenly;
+            border-bottom: 2px solid #555;
+            box-sizing: border-box;
+            padding: 0 10px;
+        }
+
+        .topBar-flag {
+            width: 76px; height: 76px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 4px solid white;
+            box-shadow: 0 0 15px rgba(255,255,255,0.4);
+        }
+
+        .topBar-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 60%;
+        }
+
+        #topTimer {
+            font-size: 32px;
+            font-weight: 900;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px #00ffcc;
+            margin-bottom: 8px;
+        }
+
+        .bars-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+        }
+
+        .split-bar {
+            flex-grow: 1;
+            height: 18px;
+            background: #222;
+            border-radius: 10px;
+            display: flex;
+            overflow: hidden;
+            border: 2px solid white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .blue-fill { width: 50%; background: linear-gradient(90deg, #0055ff, #00aaff); transition: width 0.3s ease-out; }
+        .pink-fill { width: 50%; background: linear-gradient(90deg, #ff007f, #ff0033); transition: width 0.3s ease-out; }
+
+        .score-text { font-size: 18px; font-weight: bold; width: 40px; text-align: center; }
+
+        .canvas-wrapper {
+            width: 100%;
+            aspect-ratio: 500 / 320; /* Mantiene la proporción estricta */
+        }
+        
+        #gameCanvas {
+            width: 100%; height: 100%; display: block;
+            background: radial-gradient(circle at center, #2e7d32 0%, #1b5e20 60%, #0d3b10 100%);
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- OVERLAY SELECCIÓN 30 PAÍSES -->
+    <div id="pickerScreen">
+        <div class="picker-header">
+            <h1>ELIGE 16 PAÍSES</h1>
+            <h3 id="pickerCountText">Seleccionados: <span id="pickerCount">0</span> / 16</h3>
+            <p style="color: #888; font-size: 14px;">(Serán organizados 8 lado Azul, 8 lado Rosa)</p>
+        </div>
+        <div class="picker-grid" id="countryGrid"></div>
+        <button id="btnStartTournament"> COMENZAR TORNEO </button>
+    </div>
+
+    <!-- OPCIONES LATERALES -->
+    <div style="position: fixed; right: 10px; top: 50%; transform: translateY(-50%); background: #222; padding: 15px; border-radius: 8px; border: 2px solid #555; z-index: 100; box-shadow: 0 0 10px rgba(0,0,0,0.8);">
+        <h4 style="margin: 0 0 10px 0; text-align: center; color: #00ffcc;">Fondo Canvas</h4>
+        <input type="file" id="bgImageInput" accept="image/*" style="width: 150px; font-size: 11px; cursor: pointer;">
+        <p style="font-size: 10px; color: #aaa; margin-top: 5px; text-align: center;">Selecciona una imagen<br>desde tu escritorio.</p>
+    </div>
+
+    <!-- CONTROLES COMANDOS OBS -->
+    <div class="inputFields">
+        <div class="control-group">
+            <p>Conectar TikTok</p>
+            <div>
+                <input type="text" id="uniqueIdInput" placeholder="@usuario">
+                <input type="button" id="connectButton" value="Conectar">
+            </div>
+            <span id="stateText" style="font-size:11px; margin-top:2px;">Desconectado</span>
+        </div>
+
+        <div class="control-group">
+            <p>Reloj Partida</p>
+            <div>
+                <select id="timerOptions">
+                    <option value="300">5 min</option>
+                    <option value="600">10 min</option>
+                    <option value="900">15 min</option>
+                </select>
+                <button id="startTimerBtn">Iniciar</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <p>Tamaño Banderas Canvas</p>
+            <select id="flagSizeOptions">
+                <option value="0.8">Pequeño</option>
+                <option value="1.0" selected>Mediano</option>
+                <option value="1.3">Grande</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- CONTENEDOR REDIMENSIONABLE (OBS READY) -->
+    <div class="main-container" id="mainGameContainer">
+        <!-- BARRA SUPERIOR MATCH ACTIVO -->
+        <div id="topBar">
+            <img id="flagLeft" src="" class="topBar-flag" style="border-color: #00aaff;">
+            <div class="topBar-center">
+                <div id="topTimer">00:00</div>
+                <div class="bars-container">
+                    <div id="scoreL" class="score-text" style="color: #00aaff;">0</div>
+                    <div class="split-bar">
+                        <div id="blueBar" class="blue-fill"></div>
+                        <div id="pinkBar" class="pink-fill"></div>
+                    </div>
+                    <div id="scoreR" class="score-text" style="color: #ff007f;">0</div>
+                </div>
+            </div>
+            <img id="flagRight" src="" class="topBar-flag" style="border-color: #ff007f;">
+        </div>
+
+        <!-- CANVAS TORNEO -->
+        <div class="canvas-wrapper" style="position: relative;">
+            <canvas id="gameCanvas" width="500" height="320"></canvas>
+            <canvas id="fireworksCanvas" width="500" height="320" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+        </div>
+    </div>
+
+
+    <script>
+        /* ==================================================== 
+           LOGICA DE 40 PAISES Y SELECCION
+           ==================================================== */
+        const ALL_COUNTRIES_MAP = {
+            'ar': 'Argentina', 'co': 'Colombia', 'pe': 'Perú', 've': 'Venezuela', 'mx': 'México', 'es': 'España', 'cl': 'Chile', 'ec': 'Ecuador', 'br': 'Brasil', 'uy': 'Uruguay', 
+            'py': 'Paraguay', 'bo': 'Bolivia', 'cr': 'Costa Rica', 'pa': 'Panamá', 'hn': 'Honduras', 'us': 'USA', 'sv': 'El Salvador', 'gt': 'Guatemala', 'ni': 'Nicaragua', 'do': 'R. Dominicana', 
+            'cu': 'Cuba', 'pr': 'Puerto Rico', 'gq': 'Guinea Ecu.', 'it': 'Italia', 'fr': 'Francia', 'de': 'Alemania', 'jp': 'Japón', 'cn': 'China', 'ca': 'Canadá', 'gb': 'R. Unido',
+            'ru': 'Rusia', 'ma': 'Marruecos', 'ad': 'Andorra', 'pt': 'Portugal', 'kr': 'Corea Sur', 'jm': 'Jamaica', 'ht': 'Haití', 'bz': 'Belice', 'bs': 'Bahamas', 'tt': 'Trinidad'
+        };
+        
+        // Diccionario map para convertir chat "colombia" -> "co"
+        const countryMap = {
+            "argentina": "ar", "colombia": "co", "peru": "pe", "perú": "pe", "venezuela": "ve", 
+            "mexico": "mx", "méxico": "mx", "espana": "es", "españa": "es", "chile": "cl",
+            "ecuador": "ec", "brasil": "br", "brazil": "br", "uruguay": "uy", "paraguay": "py",
+            "bolivia": "bo", "costa rica": "cr", "panama": "pa", "panamá": "pa", "honduras": "hn",
+            "usa": "us", "estados unidos": "us", "salvador": "sv", "guatemala": "gt",
+            "nicaragua": "ni", "dominicana": "do", "cuba": "cu", "puerto rico": "pr",
+            "guinea": "gq", "italia": "it", "francia": "fr", "alemania": "de", "japon": "jp",
+            "corea": "kr", "china": "cn", "canada": "ca", "inglaterra": "gb", "rusia": "ru",
+            "marruecos": "ma", "andorra": "ad", "portugal": "pt", "jamaica": "jm", "haiti": "ht",
+            "haití": "ht", "belice": "bz", "bahamas": "bs", "trinidad": "tt"
+        };
+        const userCountries = {};
+
+        let selectedTeams = [];
+        let flagImages = {}; // Caché
+        let imagesLoaded = 0;
+
+        const grid = document.getElementById("countryGrid");
+        const countSpan = document.getElementById("pickerCount");
+        const btnStart = document.getElementById("btnStartTournament");
+
+        Object.keys(ALL_COUNTRIES_MAP).forEach(code => {
+            let container = document.createElement("div");
+            container.className = "picker-container";
+            container.id = "picker-container-" + code;
+
+            let div = document.createElement("div");
+            div.className = "picker-item";
+            div.style.backgroundImage = `url(https://flagcdn.com/w160/${code}.png)`;
+            
+            let nameDiv = document.createElement("div");
+            nameDiv.className = "picker-name";
+            nameDiv.innerText = ALL_COUNTRIES_MAP[code];
+
+            container.onclick = () => {
+                if (selectedTeams.includes(code)) {
+                    selectedTeams = selectedTeams.filter(t => t !== code);
+                } else {
+                    if (selectedTeams.length >= 16) return;
+                    selectedTeams.push(code);
+                }
+                updatePickerBadges();
+            };
+            container.appendChild(div);
+            container.appendChild(nameDiv);
+            grid.appendChild(container);
+        });
+
+        function updatePickerBadges() {
+            document.querySelectorAll('.picker-badge').forEach(e => e.remove());
+            document.querySelectorAll('.picker-item').forEach(e => e.classList.remove('selected'));
+            
+            selectedTeams.forEach((code, index) => {
+                let container = document.getElementById('picker-container-' + code);
+                if(!container) return;
+                
+                let badge = document.createElement("div");
+                badge.className = "picker-badge";
+                badge.innerText = index + 1;
+                container.appendChild(badge);
+                
+                container.querySelector('.picker-item').classList.add("selected");
+            });
+
+            countSpan.innerText = selectedTeams.length;
+            if (selectedTeams.length === 16) {
+                btnStart.classList.add("enabled");
+            } else {
+                btnStart.classList.remove("enabled");
+            }
+        }
+
+        /* ==================================================== 
+           LOGICA DEL CANVAS Y BRACKET
+           ==================================================== */
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        let flagSizeScale = 1.0;
+
+        let matches = [
+            // ROUND 0 (Octavos) - L(Azul) vs R(Rosa)
+            { id: 0, x: 10, y: 35, w: 56, h: 28, next: 8, side: 'L', round: 0, flags: [null, null], played: false },
+            { id: 1, x: 10, y: 100, w: 56, h: 28, next: 8, side: 'L', round: 0, flags: [null, null], played: false },
+            { id: 2, x: 10, y: 190, w: 56, h: 28, next: 9, side: 'L', round: 0, flags: [null, null], played: false },
+            { id: 3, x: 10, y: 255, w: 56, h: 28, next: 9, side: 'L', round: 0, flags: [null, null], played: false },
+
+            { id: 4, x: 434, y: 35, w: 56, h: 28, next: 10, side: 'R', round: 0, flags: [null, null], played: false },
+            { id: 5, x: 434, y: 100, w: 56, h: 28, next: 10, side: 'R', round: 0, flags: [null, null], played: false },
+            { id: 6, x: 434, y: 190, w: 56, h: 28, next: 11, side: 'R', round: 0, flags: [null, null], played: false },
+            { id: 7, x: 434, y: 255, w: 56, h: 28, next: 11, side: 'R', round: 0, flags: [null, null], played: false },
+
+            // CUARTOS & SEMI & FINAL
+            { id: 8, x: 86, y: 67.5, w: 56, h: 28, next: 12, side: 'L', round: 1, flags: [null, null], played: false },
+            { id: 9, x: 86, y: 222.5, w: 56, h: 28, next: 12, side: 'L', round: 1, flags: [null, null], played: false },
+            { id: 10, x: 358, y: 67.5, w: 56, h: 28, next: 13, side: 'R', round: 1, flags: [null, null], played: false },
+            { id: 11, x: 358, y: 222.5, w: 56, h: 28, next: 13, side: 'R', round: 1, flags: [null, null], played: false },
+            { id: 12, x: 162, y: 145, w: 56, h: 28, next: 14, side: 'L', round: 2, flags: [null, null], played: false },
+            { id: 13, x: 282, y: 145, w: 56, h: 28, next: 14, side: 'R', round: 2, flags: [null, null], played: false },
+            { id: 14, x: 210, y: 30, w: 80, h: 40, next: null, side: 'C', round: 3, flags: [null, null], played: false } // Final
+        ];
+
+        // INICIO TRAS SELECCIÓN
+        btnStart.onclick = () => {
+            document.getElementById("pickerScreen").style.display = "none";
+            document.getElementById("mainGameContainer").style.display = "flex";
+
+            // Asignar los 16 equipos seleccionados a los partidos de octavos
+            // Izquierda (0,1,2,3) toman los primeros 8
+            for (let i = 0; i < 4; i++) {
+                matches[i].flags = [selectedTeams[i * 2], selectedTeams[i * 2 + 1]];
+            }
+            // Derecha (4,5,6,7) toman los siguientes 8
+            for (let i = 0; i < 4; i++) {
+                matches[4 + i].flags = [selectedTeams[8 + i * 2], selectedTeams[9 + i * 2]];
+            }
+
+            // Descargar imágenes localmente para el canvas
+            selectedTeams.forEach(code => {
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.src = `https://flagcdn.com/w160/${code}.png`;
+                img.onload = () => {
+                    imagesLoaded++;
+                    flagImages[code] = img;
+                    if (imagesLoaded === 16) drawBracketCanvas();
+                };
+            });
+
+            // Set partido activo por defecto
+            setActiveMatch(matches[0]);
+        };
+
+        /* FUNCIONES DE DIBUJO CANVAS */
+        function roundRect(ctx, x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        // Clip circular para banderas
+        function drawCircleFlag(ctx, image, cx, cy, radius) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+            ctx.drawImage(image, cx - radius, cy - radius, radius * 2, radius * 2);
+            ctx.restore();
+
+            // Bordecito blanco
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = "white";
+            ctx.stroke();
+        }
+
+        function drawLines(ctx) {
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+            ctx.shadowColor = "rgba(255,255,255,0.4)";
+            ctx.shadowBlur = 6;
+
+            matches.forEach(m => {
+                if (m.next === null) return;
+                let nextM = matches.find(n => n.id === m.next);
+                if (!nextM) return;
+
+                if (nextM.side === 'C') {
+                    let startX = m.side === 'L' ? m.x + m.w : m.x;
+                    let startY = m.y + m.h / 2;
+                    ctx.beginPath(); ctx.moveTo(startX, startY); ctx.lineTo(250, startY); ctx.stroke();
+                    return;
+                }
+
+                let startX = m.side === 'L' ? m.x + m.w : m.x;
+                let startY = m.y + m.h / 2;
+                let endX = m.side === 'L' ? nextM.x - 1 : nextM.x + nextM.w + 1; 
+                let endY = nextM.y + nextM.h / 2;
+                let midX = (startX + endX) / 2;
+
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(midX, startY);
+                ctx.lineTo(midX, endY);
+                ctx.lineTo(endX, endY);
+                ctx.stroke();
+            });
+
+            // Final T shape dropdown
+            let finalBox = matches.find(m => m.side === 'C');
+            ctx.beginPath();
+            ctx.moveTo(250, finalBox.y + finalBox.h);
+            ctx.lineTo(250, 159);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+
+        function drawMatchBoxes(ctx) {
+            matches.forEach(m => {
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = "white";
+                // En la imagen de referencia, el borde resalta.
+                // Si el partido está "Activo", lo pintaremos con brillo amarillo.
+                if(activeMatch && activeMatch.id === m.id) {
+                    ctx.strokeStyle = "#FFFF00";
+                    ctx.shadowColor = "#FFFF00";
+                    ctx.shadowBlur = 10;
+                } else {
+                    ctx.strokeStyle = "white";
+                    ctx.shadowBlur = 0;
+                }
+                
+                ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+                roundRect(ctx, m.x, m.y, m.w, m.h, 4);
+                ctx.fill();
+                ctx.stroke();
+                ctx.shadowBlur = 0; // reset
+                
+                // Línea separadora media
+                ctx.beginPath();
+                ctx.moveTo(m.x + m.w / 2, m.y); ctx.lineTo(m.x + m.w / 2, m.y + m.h);
+                ctx.stroke();
+
+                let f1 = m.flags && m.flags[0];
+                let f2 = m.flags && m.flags[1];
+
+                // Banderas ahora circulares superpuestas en el borde
+                let baseRadius = (m.h / 2) - 2;
+                let radius = baseRadius * flagSizeScale; 
+
+                let cx1 = m.x + (m.w / 4);
+                let cy1 = m.y + (m.h / 2);
+                if (f1 && flagImages[f1]) drawCircleFlag(ctx, flagImages[f1], cx1, cy1, radius);
+
+                let cx2 = m.x + (3 * m.w / 4);
+                let cy2 = m.y + (m.h / 2);
+                if (f2 && flagImages[f2]) drawCircleFlag(ctx, flagImages[f2], cx2, cy2, radius);
+            });
+        }
+
+        function drawLabels(ctx) {
+             ctx.fillStyle = "white"; ctx.textAlign = "center";
+             ctx.shadowColor = "black"; ctx.shadowBlur = 5;
+             ctx.font = "bold 16px Arial"; ctx.fillText("LA FINAL", 250, 22);
+
+             ctx.font = "bold 10px Arial";
+             ctx.fillText("SEMIFINAL", 190, 190); ctx.fillText("SEMIFINAL", 310, 190);
+
+             ctx.fillText("CUARTOS DE", 114, 55); ctx.fillText("FINAL", 114, 65);
+             ctx.fillText("CUARTOS DE", 114, 210); ctx.fillText("FINAL", 114, 220);
+             ctx.fillText("CUARTOS DE", 386, 55); ctx.fillText("FINAL", 386, 65);
+             ctx.fillText("CUARTOS DE", 386, 210); ctx.fillText("FINAL", 386, 220);
+
+             let crGrd = ctx.createRadialGradient(250, 160, 0, 250, 160, 200);
+             crGrd.addColorStop(0, "rgba(255, 255, 255, 0.15)");
+             crGrd.addColorStop(1, "transparent");
+             ctx.fillStyle = crGrd; ctx.shadowBlur = 0; ctx.fillRect(0, 0, 500, 320);
+        }
+
+        function drawBracketCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawLines(ctx);
+            drawLabels(ctx);
+            drawMatchBoxes(ctx);
+        }
+
+        /* ACTUALIZACION TAMAÑO BANDERAS */
+        document.getElementById("flagSizeOptions").addEventListener("change", function() {
+            flagSizeScale = parseFloat(this.value);
+            drawBracketCanvas();
+        });
+
+        /* FONDO PERSONALIZADO DEL CANVAS */
+        document.getElementById("bgImageInput").addEventListener("change", function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const url = URL.createObjectURL(file);
+                document.getElementById("gameCanvas").style.background = `url(${url}) center / cover no-repeat`;
+            }
+        });
+
+        /* ==================================================== 
+           LÓGICA PARTIDA ACTIVA Y BARRA SUPERIOR
+           ==================================================== */
+        let activeMatch = null;
+        let pointsL = 0;
+        let pointsR = 0;
+
+        function setActiveMatch(match) {
+            // Solo activar jugadas validas que tienen 2 competidores
+            if (!match.flags || !match.flags[0] || !match.flags[1]) return;
+            activeMatch = match;
+            pointsL = 0;
+            pointsR = 0;
+            updateTopBar();
+            drawBracketCanvas(); // repintar para mostrar cuadro brilloso
+        }
+
+        function advanceFlag(match, flagIndex) {
+            if (match.next === null) {
+                setActiveMatch(match);
+                return;
+            }
+            let winnerFlag = match.flags[flagIndex];
+            let nextM = matches.find(m => m.id === match.next);
+            if (!nextM) return;
+
+            let incomingMatches = matches.filter(m => m.next === nextM.id);
+            let childIndex = incomingMatches.findIndex(m => m.id === match.id);
+            if (childIndex !== -1) {
+                nextM.flags[childIndex] = winnerFlag;
+            }
+            match.played = true;
+            drawBracketCanvas();
+        }
+
+        function undoFlagAdvance(match, flagIndex) {
+            if (match.round === 0) return; // No se puede quitar banderas de octavos así nomás
+            match.flags[flagIndex] = null;
+            
+            let incomingMatches = matches.filter(m => m.next === match.id);
+            if (incomingMatches.length > flagIndex) {
+                incomingMatches[flagIndex].played = false;
+            }
+            drawBracketCanvas();
+        }
+
+        canvas.addEventListener("click", e => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            let x = (e.clientX - rect.left) * scaleX;
+            let y = (e.clientY - rect.top) * scaleY;
+            
+            let clicked = matches.find(m => {
+                return (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h);
+            });
+            if (clicked) {
+                let cx1 = clicked.x + (clicked.w / 4);
+                let cy1 = clicked.y + (clicked.h / 2);
+                let cx2 = clicked.x + (3 * clicked.w / 4);
+                let cy2 = clicked.y + (clicked.h / 2);
+                let baseRadius = (clicked.h / 2) - 2;
+                let radius = baseRadius * flagSizeScale + 2; // threshold
+                
+                let dist1 = Math.hypot(x - cx1, y - cy1);
+                let dist2 = Math.hypot(x - cx2, y - cy2);
+
+                if (dist1 <= radius && clicked.flags[0]) {
+                    advanceFlag(clicked, 0);
+                } else if (dist2 <= radius && clicked.flags[1]) {
+                    advanceFlag(clicked, 1);
+                } else {
+                    setActiveMatch(clicked);
+                }
+            }
+        });
+
+        canvas.addEventListener("contextmenu", e => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            let x = (e.clientX - rect.left) * scaleX;
+            let y = (e.clientY - rect.top) * scaleY;
+            
+            let clicked = matches.find(m => {
+                return (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h);
+            });
+            if (clicked) {
+                let cx1 = clicked.x + (clicked.w / 4);
+                let cy1 = clicked.y + (clicked.h / 2);
+                let cx2 = clicked.x + (3 * clicked.w / 4);
+                let cy2 = clicked.y + (clicked.h / 2);
+                let baseRadius = (clicked.h / 2) - 2;
+                let radius = baseRadius * flagSizeScale + 2; 
+                
+                let dist1 = Math.hypot(x - cx1, y - cy1);
+                let dist2 = Math.hypot(x - cx2, y - cy2);
+
+                if (dist1 <= radius && clicked.flags[0]) {
+                    undoFlagAdvance(clicked, 0);
+                } else if (dist2 <= radius && clicked.flags[1]) {
+                    undoFlagAdvance(clicked, 1);
+                }
+            }
+        });
+
+        function updateTopBar() {
+            if (!activeMatch) return;
+            document.getElementById("flagLeft").src = `https://flagcdn.com/w160/${activeMatch.flags[0]}.png`;
+            document.getElementById("flagRight").src = `https://flagcdn.com/w160/${activeMatch.flags[1]}.png`;
+
+            let total = pointsL + pointsR;
+            let pctL = total === 0 ? 50 : (pointsL / total) * 100;
+            let pctR = 100 - pctL;
+
+            document.getElementById("blueBar").style.width = pctL + "%";
+            document.getElementById("pinkBar").style.width = pctR + "%";
+            document.getElementById("scoreL").innerText = pointsL;
+            document.getElementById("scoreR").innerText = pointsR;
+        }
+
+        /* ==================================================== 
+           RELÓJ (TIMER) Y AVANCE AUTOMÁTICO
+           ==================================================== */
+        let timerInt = null;
+        let timeLeft = 0;
+        let timerDelay = 1000;
+
+        document.getElementById("startTimerBtn").onclick = () => {
+            let val = parseInt(document.getElementById("timerOptions").value);
+            timeLeft = val;
+            timerDelay = 1000;
+            document.getElementById("topTimer").style.color = "white";
+            
+            clearTimeout(timerInt);
+            updateTimerUI();
+            runTimerCycle();
+        };
+
+        function runTimerCycle() {
+            timerInt = setTimeout(() => {
+                if (timeLeft > 0) {
+                    timeLeft--;
+                }
+                
+                if (timeLeft <= 0) {
+                    timeLeft = 0;
+                    updateTimerUI();
+                    handleMatchFinished();
+                    return;
+                }
+
+                // Si quedan 10 segundos, relentizar el tiempo (snipe time) y parpadear en rojo
+                if (timeLeft <= 10) {
+                    document.getElementById("topTimer").style.color = "#ff3333";
+                    timerDelay = 1800; // Hace que 1 segundo del reloj tome 1.8 seg reales
+                } else {
+                    document.getElementById("topTimer").style.color = "white";
+                    timerDelay = 1000;
+                }
+
+                updateTimerUI();
+                runTimerCycle(); // loop
+            }, timerDelay);
+        }
+
+        function handleMatchFinished() {
+            if (!activeMatch) return;
+            
+            // 1. Decidir el ganador
+            let winnerFlag = null;
+            if (pointsL > pointsR) winnerFlag = activeMatch.flags[0];
+            else if (pointsR > pointsL) winnerFlag = activeMatch.flags[1];
+            else {
+                // Empate? Escoger aleatoriamente
+                winnerFlag = activeMatch.flags[Math.random() > 0.5 ? 0 : 1];
+            }
+
+            activeMatch.played = true;
+
+            // 2. Colocar al ganador en la próxima llave
+            if (activeMatch.next !== null) {
+                let nextM = matches.find(m => m.id === activeMatch.next);
+                if (nextM) {
+                    let incomingMatches = matches.filter(m => m.next === activeMatch.next);
+                    let childIndex = incomingMatches.findIndex(m => m.id === activeMatch.id);
+                    if (childIndex !== -1) {
+                        nextM.flags[childIndex] = winnerFlag;
+                    }
+                }
+            }
+
+            drawBracketCanvas();
+
+            // 3. Auto seleccionar el siguiente partido que esté listo
+            // Buscamos un partido que tenga par de banderas (no nulas) y no se haya jugado
+            setTimeout(() => {
+                let nextReady = matches.find(m => m.flags[0] && m.flags[1] && !m.played);
+                if (nextReady) {
+                    setActiveMatch(nextReady);
+                } else {
+                    activeMatch = null;
+                    document.getElementById("topTimer").innerText = "FINAL";
+                    document.getElementById("topTimer").style.color = "#00ffcc";
+                    drawBracketCanvas();
+                }
+            }, 3000); // Dar 3 segundos de gracia antes de rotar
+        }
+
+        function updateTimerUI() {
+            let m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            let s = (timeLeft % 60).toString().padStart(2, '0');
+            document.getElementById("topTimer").innerText = `${m}:${s}`;
+        }
+        
+        // Poner estado inicial texto
+        updateTimerUI();
+
+        /* ==================================================== 
+           GOLES Y ANIMACIONES DE SERPENTINAS
+           ==================================================== */
+        function addGoal(side) {
+            if(!activeMatch) return;
+            if(side === 'L') {
+                pointsL += 1;
+                triggerSerpentina('left');
+            } else {
+                pointsR += 1;
+                triggerSerpentina('right');
+            }
+            updateTopBar();
+        }
+
+        function triggerSerpentina(side) {
+            let flagId = side === 'left' ? "flagLeft" : "flagRight";
+            let img = document.getElementById(flagId);
+            if(!img) return;
+            let rect = img.getBoundingClientRect();
+            
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            const colors = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff", "#00ffcc"];
+            
+            for(let i=0; i<50; i++) {
+                let confetti = document.createElement("div");
+                confetti.style.position = "fixed";
+                confetti.style.left = centerX + "px";
+                confetti.style.top = centerY + "px";
+                confetti.style.width = Math.random() * 6 + 4 + "px";
+                confetti.style.height = Math.random() * 12 + 4 + "px";
+                confetti.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                confetti.style.zIndex = "9999";
+                confetti.style.pointerEvents = "none";
+                confetti.style.borderRadius = "2px";
+                document.body.appendChild(confetti);
+                
+                let angle = Math.random() * Math.PI * 2;
+                let dist = Math.random() * 200 + 50; 
+                let duration = Math.random() * 0.6 + 0.4;
+                
+                let tx = Math.cos(angle) * dist;
+                let ty = Math.sin(angle) * dist - 80;
+                
+                confetti.animate([
+                    { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+                    { transform: `translate(${tx}px, ${ty}px) rotate(${Math.random() * 720}deg) scale(0)`, opacity: 0 }
+                ], {
+                    duration: duration * 1000,
+                    easing: 'cubic-bezier(.25,.8,.25,1)',
+                    fill: 'forwards'
+                });
+                
+                setTimeout(() => confetti.remove(), duration * 1000);
+            }
+        }
+
+        /* FUEGOS ARTIFICIALES (MODO CELEBRACIÓN "W") */
+        const fwCanvas = document.getElementById("fireworksCanvas");
+        const fwCtx = fwCanvas.getContext("2d");
+        let fireworks = [];
+        let fwParticles = [];
+        let fwActive = false;
+        let fwLoopActive = false;
+
+        function shootFirework() {
+            fireworks.push({
+                x: Math.random() * fwCanvas.width,
+                y: fwCanvas.height,
+                targetY: Math.random() * (fwCanvas.height / 2),
+                color: `hsl(${Math.random() * 360}, 100%, 60%)`,
+                speed: Math.random() * 3 + 3
+            });
+        }
+
+        function explodeFirework(fw) {
+            for (let i = 0; i < 30; i++) {
+                let angle = Math.random() * Math.PI * 2;
+                let speed = Math.random() * 3 + 1;
+                fwParticles.push({
+                    x: fw.x,
+                    y: fw.y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color: fw.color,
+                    alpha: 1,
+                    life: Math.random() * 30 + 30
+                });
+            }
+        }
+
+        function updateFireworks() {
+            fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+            
+            if (!fwActive && fireworks.length === 0 && fwParticles.length === 0) {
+                fwLoopActive = false;
+                return;
+            }
+
+            if (fwActive && Math.random() < 0.1) shootFirework();
+
+            for (let i = fireworks.length - 1; i >= 0; i--) {
+                let fw = fireworks[i];
+                fw.y -= fw.speed;
+                
+                fwCtx.fillStyle = fw.color;
+                fwCtx.beginPath();
+                fwCtx.arc(fw.x, fw.y, 2, 0, Math.PI * 2);
+                fwCtx.fill();
+
+                if (fw.y <= fw.targetY) {
+                    explodeFirework(fw);
+                    fireworks.splice(i, 1);
+                }
+            }
+
+            for (let i = fwParticles.length - 1; i >= 0; i--) {
+                let p = fwParticles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= 1 / p.life;
+                p.vy += 0.05; // gravity
+
+                if (p.alpha <= 0) {
+                    fwParticles.splice(i, 1);
+                } else {
+                    fwCtx.globalAlpha = p.alpha;
+                    fwCtx.fillStyle = p.color;
+                    fwCtx.beginPath();
+                    fwCtx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+                    fwCtx.fill();
+                    fwCtx.globalAlpha = 1;
+                }
+            }
+
+            requestAnimationFrame(updateFireworks);
+        }
+
+        /* TECLAS DE PRUEBA DE GOLES, CELEBRACIÓN */
+        document.addEventListener("keydown", e => {
+            if (e.key === "1") addGoal('L');
+            if (e.key === "2") addGoal('R');
+            if (e.key === "w" || e.key === "W") {
+                if (!fwActive) {
+                    fwActive = true;
+                    if (!fwLoopActive) {
+                        fwLoopActive = true;
+                        updateFireworks();
+                    }
+                    setTimeout(() => {
+                        fwActive = false;
+                    }, 3000);
+                }
+            }
+        });
+
+        /* ==================================================== 
+           CONEXIÓN TIKTOK Y PUNTAJES EXCLUSIVOS 
+           ==================================================== */
+        let backendUrl = "https://tiktok-chat-reader-nh9k.onrender.com";
+        let connection = new TikTokIOConnection(backendUrl);
+
+        $("#connectButton").click(() => {
+            let user = $("#uniqueIdInput").val().trim().replace("@", "");
+            if(!user) return;
+            $("#stateText").html("Conectando...");
+            connection.connect(user).then(s => $("#stateText").html(`Conectado → ${s.roomId}`))
+                                    .catch(e => $("#stateText").html("Error: " + e));
+        });
+        
+        $("#uniqueIdInput").on("keyup", e => { if (e.key === "Enter") $("#connectButton").click(); });
+
+        connection.on("gift", data => {
+            if (!activeMatch) return;
+            
+            // Si mandan giftId 5655 -> GOL lado IZQUIERDO (Azul)
+            if (data.giftId === 5655) {
+                addGoal('L');
+            }
+            // Si mandan giftId 5269 -> GOL lado DERECHO (Rosa)
+            else if (data.giftId === 5269) {
+                addGoal('R');
+            }
+        });
+
+    </script>
+</body>
+</html>
